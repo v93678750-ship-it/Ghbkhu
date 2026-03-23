@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+  <title>Вордли</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Russo+One&family=Nunito:wght@400;600;700;800&display=swap');
+
+    :root {
+      --c-bg:      #121214;
+      --c-surface: #1a1a1c;
+      --c-border:  #2a2a2d;
+      --c-text:    #f0ede8;
+      --c-muted:   #6b6b70;
+      --c-empty:   #1a1a1c;
+      --c-tbd:     #2a2a2d;
+      --c-correct: #538d4e;
+      --c-present: #b59f3b;
+      --c-absent:  #3a3a3c;
+      --c-key-bg:  #818384;
+      --radius: 4px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Nunito', sans-serif;
+      background: var(--c-bg);
+      color: var(--c-text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    /* ── Шторка загрузки / ошибки ── */
+    #screen-loading,
+    #screen-error {
+      position: fixed; inset: 0; z-index: 100;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 16px;
+      background: var(--c-bg);
+      transition: opacity 0.4s;
+    }
+    #screen-error { display: none; }
+    .screen-icon { font-size: 52px; }
+    .screen-title {
+      font-family: 'Russo One', sans-serif;
+      font-size: 22px;
+      letter-spacing: 0.05em;
+    }
+    .screen-sub {
+      color: var(--c-muted);
+      font-size: 13px;
+      text-align: center;
+      max-width: 280px;
+      line-height: 1.6;
+    }
+
+    /* ── Header ── */
+    header {
+      width: 100%;
+      max-width: 500px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px 10px;
+      border-bottom: 1px solid var(--c-border);
+      flex-shrink: 0;
+    }
+    .logo {
+      font-family: 'Russo One', sans-serif;
+      font-size: 20px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+    .user-badge {
+      display: flex; align-items: center; gap: 8px;
+      background: var(--c-surface);
+      border: 1px solid var(--c-border);
+      border-radius: 100px;
+      padding: 5px 12px 5px 6px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .user-badge .avatar {
+      width: 24px; height: 24px;
+      border-radius: 50%;
+      background: linear-gradient(135deg,#538d4e,#b59f3b);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 800; color: #fff;
+    }
+
+    /* ── Toast ── */
+    #toast-container {
+      position: fixed;
+      top: 60px; left: 50%;
+      transform: translateX(-50%);
+      z-index: 50;
+      display: flex; flex-direction: column;
+      align-items: center; gap: 6px;
+      pointer-events: none;
+    }
+    .toast {
+      background: var(--c-text);
+      color: var(--c-bg);
+      font-weight: 800;
+      font-size: 13px;
+      padding: 9px 18px;
+      border-radius: 6px;
+      animation: toastIn 0.15s ease, toastOut 0.3s ease 1.3s forwards;
+      letter-spacing: 0.03em;
+    }
+    @keyframes toastIn  { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:none; } }
+    @keyframes toastOut { to   { opacity:0; transform:translateY(-6px); } }
+
+    /* ── Grid ── */
+    #grid-area {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px 16px;
+    }
+    #grid {
+      display: grid;
+      grid-template-rows: repeat(6, 1fr);
+      gap: 5px;
+      width: min(calc(100vw - 32px), 350px);
+      aspect-ratio: 5/6;
+    }
+    .row {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 5px;
+    }
+    .tile {
+      border: 2px solid var(--c-border);
+      border-radius: var(--radius);
+      display: flex; align-items: center; justify-content: center;
+      font-family: 'Russo One', sans-serif;
+      font-size: clamp(18px, 5vw, 26px);
+      letter-spacing: 0.04em;
+      color: var(--c-text);
+      background: var(--c-empty);
+      transition: border-color 0.1s;
+      position: relative;
+      overflow: hidden;
+    }
+    .tile[data-letter] { border-color: var(--c-muted); }
+    .tile.pop { animation: pop 0.1s ease; }
+    @keyframes pop { 0%,100%{transform:scale(1)} 50%{transform:scale(1.12)} }
+
+    .tile.shake { animation: shake 0.5s ease; }
+    @keyframes shake {
+      0%,100%{transform:translateX(0)}
+      20%{transform:translateX(-4px)}
+      40%{transform:translateX(4px)}
+      60%{transform:translateX(-3px)}
+      80%{transform:translateX(3px)}
+    }
+
+    /* flip reveal */
+    .tile.flip {
+      animation: flipTile var(--dur, 0.5s) ease var(--delay, 0s) both;
+    }
+    @keyframes flipTile {
+      0%   { transform: rotateX(0);   }
+      49%  { transform: rotateX(-90deg); }
+      50%  { transform: rotateX(-90deg); background: var(--flip-bg, var(--c-absent)); border-color: var(--flip-bg, var(--c-absent)); }
+      100% { transform: rotateX(0);   background: var(--flip-bg, var(--c-absent)); border-color: var(--flip-bg, var(--c-absent)); }
+    }
+
+    /* bounce win */
+    .tile.bounce {
+      animation: bounce 0.5s ease var(--delay,0s) both;
+    }
+    @keyframes bounce {
+      0%,20%,100%{transform:translateY(0)}
+      40%{transform:translateY(-18px)}
+      60%{transform:translateY(-8px)}
+      80%{transform:translateY(-14px)}
+    }
+
+    /* ── Keyboard ── */
+    #keyboard {
+      width: 100%;
+      max-width: 500px;
+      padding: 0 8px 12px;
+      flex-shrink: 0;
+    }
+    .kb-row {
+      display: flex;
+      gap: 5px;
+      justify-content: center;
+      margin-bottom: 5px;
+    }
+    .key {
+      height: 54px;
+      min-width: 36px;
+      flex: 1;
+      max-width: 44px;
+      border: none;
+      border-radius: 4px;
+      background: var(--c-key-bg);
+      color: #fff;
+      font-family: 'Nunito', sans-serif;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: background 0.2s, transform 0.1s;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .key:active { transform: scale(0.94); }
+    .key.wide { max-width: 65px; font-size: 11px; }
+    .key[data-state="correct"] { background: var(--c-correct); }
+    .key[data-state="present"] { background: var(--c-present); }
+    .key[data-state="absent"]  { background: var(--c-absent); }
+
+    /* ── Modal: конец игры ── */
+    #modal {
+      display: none;
+      position: fixed; inset: 0; z-index: 60;
+      align-items: flex-end;
+      justify-content: center;
+      background: rgba(0,0,0,0.65);
+      backdrop-filter: blur(4px);
+    }
+    #modal.open { display: flex; }
+    .modal-sheet {
+      width: 100%;
+      max-width: 500px;
+      background: var(--c-surface);
+      border-radius: 20px 20px 0 0;
+      padding: 28px 24px 40px;
+      animation: slideUp 0.3s cubic-bezier(.2,.9,.3,1);
+      text-align: center;
+    }
+    @keyframes slideUp { from{transform:translateY(100%)} to{transform:none} }
+    .modal-handle {
+      width: 40px; height: 4px;
+      background: var(--c-border);
+      border-radius: 2px;
+      margin: 0 auto 20px;
+    }
+    .modal-emoji { font-size: 48px; margin-bottom: 10px; }
+    .modal-title {
+      font-family: 'Russo One', sans-serif;
+      font-size: 22px;
+      letter-spacing: 0.06em;
+      margin-bottom: 6px;
+    }
+    .modal-word {
+      font-size: 13px;
+      color: var(--c-muted);
+      margin-bottom: 20px;
+    }
+    .modal-word span {
+      color: var(--c-text);
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      font-size: 15px;
+    }
+    .modal-btn {
+      display: block; width: 100%;
+      padding: 16px;
+      border: none; border-radius: 10px;
+      font-family: 'Nunito', sans-serif;
+      font-size: 14px; font-weight: 800;
+      cursor: pointer;
+      margin-bottom: 10px;
+      letter-spacing: 0.04em;
+    }
+    .modal-btn.primary {
+      background: var(--c-correct);
+      color: #fff;
+    }
+    .modal-btn.secondary {
+      background: var(--c-surface);
+      border: 1px solid var(--c-border);
+      color: var(--c-text);
+    }
+  </style>
+</head>
+<body>
+
+<!-- Экран загрузки -->
+<div id="screen-loading">
+  <div class="screen-icon">🟩</div>
+  <div class="screen-title">ВОРДЛИ</div>
+  <div class="screen-sub">Проверяем авторизацию…</div>
+</div>
+
+<!-- Экран ошибки (не Telegram) -->
+<div id="screen-error">
+  <div class="screen-icon">🔒</div>
+  <div class="screen-title">Доступ закрыт</div>
+  <div class="screen-sub">Эта игра доступна только через Telegram.<br>Найди бота и нажми «Играть».</div>
+</div>
+
+<!-- Тосты -->
+<div id="toast-container"></div>
+
+<!-- Header -->
+<header>
+  <div class="logo">Вордли</div>
+  <div class="user-badge" id="userBadge" style="display:none">
+    <div class="avatar" id="userInitial"></div>
+    <span id="userName"></span>
+  </div>
+</header>
+
+<!-- Grid -->
+<div id="grid-area">
+  <div id="grid"></div>
+</div>
+
+<!-- Keyboard -->
+<div id="keyboard">
+  <div class="kb-row" id="kb-row-1"></div>
+  <div class="kb-row" id="kb-row-2"></div>
+  <div class="kb-row" id="kb-row-3"></div>
+</div>
+
+<!-- Modal -->
+<div id="modal">
+  <div class="modal-sheet">
+    <div class="modal-handle"></div>
+    <div class="modal-emoji" id="modal-emoji"></div>
+    <div class="modal-title" id="modal-title"></div>
+    <div class="modal-word" id="modal-word"></div>
+    <button class="modal-btn primary" onclick="newGame()">🎮 Новая игра</button>
+    <button class="modal-btn secondary" onclick="closeModal()">Посмотреть сетку</button>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════
+// 1. TELEGRAM AUTH
+// ═══════════════════════════════════════════
+const tg = window.Telegram?.WebApp;
+
+// API_BASE — замени на URL своего сервера
+const API_BASE = "https://your-domain.com";
+
+async function verifyUser() {
+  // Нет объекта Telegram.WebApp → открыто в браузере
+  if (!tg || !tg.initData) {
+    showError();
+    return null;
+  }
+
+  tg.ready();
+  tg.expand();
+
+  // Клиентская проверка: есть ли данные пользователя
+  const user = tg.initDataUnsafe?.user;
+  if (!user) {
+    showError();
+    return null;
+  }
+
+  // Серверная верификация подписи
+  try {
+    const res = await fetch(`${API_BASE}/api/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ initData: tg.initData })
+    });
+    const data = await res.json();
+    if (!data.ok) { showError(); return null; }
+    return data.user;
+  } catch {
+    // Нет сервера — используем данные клиента (для разработки)
+    console.warn("⚠️ Сервер недоступен, используем initDataUnsafe");
+    return user;
+  }
+}
+
+function showError() {
+  document.getElementById("screen-loading").style.display = "none";
+  document.getElementById("screen-error").style.display = "flex";
+}
+
+function hideLoading() {
+  const el = document.getElementById("screen-loading");
+  el.style.opacity = "0";
+  setTimeout(() => el.style.display = "none", 400);
+}
+
+// ═══════════════════════════════════════════
+// 2. СЛОВАРЬ
+// ═══════════════════════════════════════════
+const WORDS = [
+  "голос","горка","гроза","груша","губка","гусли","дача","дверь","диван","дождь",
+  "дрова","дыня","жарко","жираф","забор","завод","замок","звезда","зелень","земля",
+  "зима","зонт","иволга","игра","кабан","калач","камень","каша","кедр","клоун",
+  "книга","кобра","козёл","кошка","кража","кресло","кровь","лампа","лебедь","лесть",
+  "лимон","листья","лисица","лодка","лошадь","луна","майка","малина","маска","масло",
+  "медведь","метла","мечта","мишка","молот","море","морковь","мороз","музей","мусор",
+  "мышца","мышь","навес","народ","нитка","нора","норма","нужда","обед","облако",
+  "обман","овца","огонь","олень","орёл","осёл","осина","охота","очаг","пакет",
+  "палец","паром","парус","пение","перец","печать","пирог","пиявка","план","плащ",
+  "плита","пляж","победа","погода","поле","польза","поход","почта","правда","праздник",
+  "прибой","прием","причал","проба","прогон","проза","промах","пропасть","просьба","работа",
+  "радуга","рассвет","рация","рвение","рыбак","рысь","садик","санки","сапог","свеча",
+  "север","семья","сирень","сказка","слеза","слива","слово","слон","смерть","смола",
+  "снег","сова","сокол","сосна","список","стена","столб","стул","сугроб","сукно",
+  "сумка","тайна","тетерев","тополь","трава","трон","тропа","тучка","тыква","тюлень",
+  "удача","улица","уроки","усмешка","утка","учёба","фиалка","форма","фрукт","хлеб",
+  "холод","хомяк","хорек","чайка","черта","честь","число","чудак","чудо","шапка",
+  "шарик","шелест","шишка","школа","штора","щука","экран","этаж","яблоко","ягода",
+  // 5-буквенные (основные)
+  "абрис","агрес","адрес","аист","алмаз","аниме","анкер","арест","аромат","атака",
+  "бабка","багаж","балка","банан","банка","басня","батон","башня","белка","берег",
+  "бетон","бивни","битва","благо","бланк","блеск","блюдо","бокал","болот","борец",
+  "борьба","броня","брюки","будка","бусина","бутон","буфет","вагон","валик","вариант",
+  "везде","вепрь","верба","верфь","вечер","вилка","вишня","влага","внучка","вожак",
+  "воздух","волна","вопрос","ворон","выход","гавань","газон","галка","ганец","гелий",
+].filter(w => w.length === 5);
+
+// Убедимся что слова 5 букв
+const VALID_5 = WORDS.filter(w => [...w].length === 5);
+
+function pickWord() {
+  return VALID_5[Math.floor(Math.random() * VALID_5.length)];
+}
+
+// ═══════════════════════════════════════════
+// 3. СОСТОЯНИЕ ИГРЫ
+// ═══════════════════════════════════════════
+let targetWord = "";
+let currentRow = 0;
+let currentCol = 0;
+let currentGuess = [];
+let gameOver = false;
+let tiles = [];       // tiles[row][col]
+let keyMap = {};      // буква → DOM-кнопка клавиатуры
+let tgUser = null;
+
+// ═══════════════════════════════════════════
+// 4. СТРОИМ UI
+// ═══════════════════════════════════════════
+function buildGrid() {
+  const grid = document.getElementById("grid");
+  grid.innerHTML = "";
+  tiles = [];
+  for (let r = 0; r < 6; r++) {
+    const row = document.createElement("div");
+    row.className = "row";
+    tiles[r] = [];
+    for (let c = 0; c < 5; c++) {
+      const tile = document.createElement("div");
+      tile.className = "tile";
+      row.appendChild(tile);
+      tiles[r][c] = tile;
+    }
+    grid.appendChild(row);
+  }
+}
+
+const KB_ROWS = [
+  ["й","ц","у","к","е","н","г","ш","щ","з"],
+  ["ф","ы","в","а","п","р","о","л","д","ж"],
+  ["ENTER","х","ъ","э","я","ч","с","м","и","⌫"]
+];
+
+function buildKeyboard() {
+  keyMap = {};
+  KB_ROWS.forEach((letters, i) => {
+    const row = document.getElementById(`kb-row-${i+1}`);
+    row.innerHTML = "";
+    letters.forEach(letter => {
+      const btn = document.createElement("button");
+      btn.className = "key" + (letter === "ENTER" || letter === "⌫" ? " wide" : "");
+      btn.textContent = letter;
+      btn.dataset.key = letter;
+      btn.addEventListener("click", () => handleKey(letter));
+      row.appendChild(btn);
+      if (letter !== "ENTER" && letter !== "⌫") keyMap[letter] = btn;
+    });
+  });
+}
+
+// ═══════════════════════════════════════════
+// 5. ЛОГИКА ИГРЫ
+// ═══════════════════════════════════════════
+function handleKey(key) {
+  if (gameOver) return;
+
+  if (key === "⌫") {
+    deleteLetter();
+  } else if (key === "ENTER") {
+    submitGuess();
+  } else if (/^[а-яёА-ЯЁ]$/u.test(key)) {
+    addLetter(key.toLowerCase());
+  }
+}
+
+function addLetter(letter) {
+  if (currentCol >= 5) return;
+  const tile = tiles[currentRow][currentCol];
+  tile.textContent = letter.toUpperCase();
+  tile.dataset.letter = letter;
+  tile.classList.remove("pop");
+  void tile.offsetWidth; // reflow
+  tile.classList.add("pop");
+  currentGuess.push(letter);
+  currentCol++;
+}
+
+function deleteLetter() {
+  if (currentCol === 0) return;
+  currentCol--;
+  currentGuess.pop();
+  const tile = tiles[currentRow][currentCol];
+  tile.textContent = "";
+  delete tile.dataset.letter;
+}
+
+function submitGuess() {
+  if (currentCol < 5) { shakeCurrent(); toast("Недостаточно букв"); return; }
+
+  const guess = currentGuess.join("");
+  const target = [...targetWord];
+  const result = Array(5).fill("absent");
+  const used = Array(5).fill(false);
+
+  // Correct
+  for (let i = 0; i < 5; i++) {
+    if (guess[i] === target[i]) {
+      result[i] = "correct";
+      used[i] = true;
+    }
+  }
+  // Present
+  for (let i = 0; i < 5; i++) {
+    if (result[i] === "correct") continue;
+    for (let j = 0; j < 5; j++) {
+      if (!used[j] && guess[i] === target[j]) {
+        result[i] = "present";
+        used[j] = true;
+        break;
+      }
+    }
+  }
+
+  revealRow(currentRow, guess, result, () => {
+    const won = result.every(r => r === "correct");
+    if (won) {
+      triggerWin(currentRow);
+    } else if (currentRow === 5) {
+      setTimeout(() => showModal(false), 1600);
+      sendScore(false);
+    }
+  });
+
+  updateKeyboard(guess, result);
+  currentRow++;
+  currentCol = 0;
+  currentGuess = [];
+
+  if (result.every(r => r === "correct")) gameOver = true;
+  if (currentRow > 5 && !gameOver) { gameOver = true; }
+}
+
+function revealRow(row, guess, result, cb) {
+  const COLORS = { correct: "var(--c-correct)", present: "var(--c-present)", absent: "var(--c-absent)" };
+  result.forEach((state, i) => {
+    const tile = tiles[row][i];
+    const delay = i * 0.3;
+    tile.style.setProperty("--delay", delay + "s");
+    tile.style.setProperty("--dur",   "0.5s");
+    tile.style.setProperty("--flip-bg", COLORS[state]);
+    tile.classList.add("flip");
+  });
+  setTimeout(cb, result.length * 300 + 600);
+}
+
+function triggerWin(row) {
+  gameOver = true;
+  const msgs = ["Гений!","Великолепно!","Потрясающе!","Отлично!","Хорошо!","Уф!"];
+  setTimeout(() => toast(msgs[row] || "Победа!"), 300);
+  setTimeout(() => {
+    tiles[row].forEach((tile, i) => {
+      tile.classList.remove("flip");
+      void tile.offsetWidth;
+      tile.style.setProperty("--delay", i * 0.1 + "s");
+      tile.classList.add("bounce");
+    });
+  }, 400);
+  setTimeout(() => showModal(true), 2400);
+  sendScore(true);
+}
+
+function shakeCurrent() {
+  tiles[currentRow].forEach(t => {
+    t.classList.remove("shake");
+    void t.offsetWidth;
+    t.classList.add("shake");
+  });
+}
+
+function updateKeyboard(guess, result) {
+  const PRIORITY = { correct: 3, present: 2, absent: 1 };
+  guess.split("").forEach((letter, i) => {
+    const btn = keyMap[letter];
+    if (!btn) return;
+    const cur = PRIORITY[btn.dataset.state] || 0;
+    if ((PRIORITY[result[i]] || 0) > cur) btn.dataset.state = result[i];
+  });
+}
+
+// ═══════════════════════════════════════════
+// 6. MODAL
+// ═══════════════════════════════════════════
+function showModal(won) {
+  const row = won ? currentRow - 1 : 6;
+  document.getElementById("modal-emoji").textContent = won ? ["🏆","🥇","🎉","✨","👍","😅"][row] || "🏆" : "💀";
+  document.getElementById("modal-title").textContent = won ? "ПОБЕДА!" : "ПОРАЖЕНИЕ";
+  document.getElementById("modal-word").innerHTML = `Слово: <span>${targetWord.toUpperCase()}</span>`;
+  document.getElementById("modal").classList.add("open");
+}
+
+function closeModal() { document.getElementById("modal").classList.remove("open"); }
+
+function newGame() {
+  closeModal();
+  targetWord = pickWord();
+  currentRow = 0; currentCol = 0;
+  currentGuess = []; gameOver = false;
+  buildGrid();
+  Object.values(keyMap).forEach(k => delete k.dataset.state);
+  console.log("[debug] слово:", targetWord); // убери в продакшене
+}
+
+// ═══════════════════════════════════════════
+// 7. TOAST
+// ═══════════════════════════════════════════
+function toast(msg) {
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.textContent = msg;
+  document.getElementById("toast-container").appendChild(el);
+  setTimeout(() => el.remove(), 1700);
+}
+
+// ═══════════════════════════════════════════
+// 8. ОТПРАВИТЬ РЕЗУЛЬТАТ НА СЕРВЕР
+// ═══════════════════════════════════════════
+async function sendScore(won) {
+  if (!tg?.initData) return;
+  try {
+    await fetch(`${API_BASE}/api/score`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        initData: tg.initData,
+        word: targetWord,
+        attempts: currentRow,
+        won
+      })
+    });
+  } catch(e) { console.warn("sendScore:", e); }
+}
+
+// ═══════════════════════════════════════════
+// 9. КЛАВИАТУРА (физическая)
+// ═══════════════════════════════════════════
+const RU_MAP = {
+  "q":"й","w":"ц","e":"у","r":"к","t":"е","y":"н","u":"г","i":"ш","o":"щ","p":"з",
+  "a":"ф","s":"ы","d":"в","f":"а","g":"п","h":"р","j":"о","k":"л","l":"д",
+  "z":"я","x":"ч","c":"с","v":"м","b":"и","n":"т","m":"ь",
+  ";":"ж","'":"э","[":"х","]":"ъ"
+};
+
+document.addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "Enter")     { handleKey("ENTER"); return; }
+  if (e.key === "Backspace") { handleKey("⌫"); return; }
+  const lower = e.key.toLowerCase();
+  const ru = RU_MAP[lower] || (e.key.match(/^[а-яёА-ЯЁ]$/) ? e.key.toLowerCase() : null);
+  if (ru) handleKey(ru);
+});
+
+// ═══════════════════════════════════════════
+// 10. СТАРТ
+// ═══════════════════════════════════════════
+(async () => {
+  tgUser = await verifyUser();
+  if (!tgUser) return; // showError уже вызван
+
+  // Показываем имя пользователя
+  const badge = document.getElementById("userBadge");
+  const name = [tgUser.first_name, tgUser.last_name].filter(Boolean).join(" ");
+  document.getElementById("userName").textContent = name;
+  document.getElementById("userInitial").textContent = (tgUser.first_name || "?")[0].toUpperCase();
+  badge.style.display = "flex";
+
+  buildGrid();
+  buildKeyboard();
+  targetWord = pickWord();
+  console.log("[debug] слово:", targetWord); // убери в продакшене
+
+  hideLoading();
+})();
+</script>
+</body>
+</html>
